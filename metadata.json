@@ -1,0 +1,6 @@
+{
+  "name": "ScreenPilot",
+  "description": "Voice and text AI agent that reads and controls your Android screen using Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

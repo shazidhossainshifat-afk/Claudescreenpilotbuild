@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">ScreenPilot</string>
+    <string name="accessibility_service_label">ScreenPilot AI Agent</string>
+    <string name="accessibility_service_description">Allows ScreenPilot to read visible screen elements and perform taps, typing, scrolling, and navigation when you start an AI task. Screen data is only read during active user-requested tasks.</string>
+    <string name="nav_agent">Agent</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_memory">Memory</string>
+    <string name="nav_controls">Controls</string>
+    <string name="hero_title">Your Phone,\nOn Autopilot.</string>
+    <string name="hero_subtitle">Speak or type any task. Gemini reads your screen and completes the steps.</string>
+    <string name="service_active">Agent Ready</string>
+    <string name="service_inactive">Setup Needed</string>
+    <string name="command_placeholder">What should I do on your phone?</string>
+    <string name="btn_run_task">Run</string>
+    <string name="btn_plan_task">Plan</string>
+    <string name="btn_stop_agent">Stop</string>
+    <string name="btn_enable_accessibility">Open Accessibility Settings</string>
+    <string name="btn_grant_mic">Enable Mic</string>
+    <string name="btn_confirm_action">Proceed</string>
+    <string name="btn_cancel_action">Cancel</string>
+    <string name="quick_tasks_title">Quick Tasks</string>
+    <string name="empty_activity_title">No runs yet</string>
+    <string name="empty_activity_body">Give ScreenPilot a voice or text task to see its step-by-step action logs here.</string>
+    <string name="disclosure_title">Accessibility Access Required</string>
+    <string name="disclosure_body">To tap buttons, scroll, and type across apps, enable ScreenPilot AI Agent in Android Accessibility Settings. You can stop any task immediately from the floating pill or notification.</string>
+    <string name="notification_channel_name">Active Agent Tasks</string>
+    <string name="notification_channel_desc">Shows progress and a quick Stop button while ScreenPilot is controlling your screen.</string>
+    <string name="bg_voice_channel_name">Background Voice Assistant</string>
+    <string name="bg_voice_channel_desc">Keeps the assistant listening, replying, and running tasks while you use other apps.</string>
+    <string name="activity_channel_name">Activity &amp; Task Alerts</string>
+    <string name="activity_channel_desc">Notifies you about completed tasks, failures, saved memories, and scheduled reminders.</string>
+</resources>
