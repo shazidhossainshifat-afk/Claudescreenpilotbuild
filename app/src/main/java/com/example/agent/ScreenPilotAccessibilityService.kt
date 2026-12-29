@@ -38,12 +38,14 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var overlayController: AgentOverlayController? = null
+    private var cursor: AgentCursorController? = null
     private val lastNodeMap = LinkedHashMap<Int, AccessibilityNodeInfo>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         overlayController = AgentOverlayController(this)
+        cursor = AgentCursorController(this)
         _isConnected.value = true
         Log.i(TAG, "ScreenPilot AccessibilityService connected.")
     }
@@ -63,6 +65,7 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         overlayController?.hide()
+        cursor?.hideNow()
         clearNodeCache()
         instance = null
         _isConnected.value = false
@@ -71,6 +74,7 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         overlayController?.hide()
+        cursor?.hideNow()
         clearNodeCache()
         instance = null
         _isConnected.value = false
@@ -92,6 +96,7 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
     fun hideOverlay() {
         mainHandler.post {
             overlayController?.hide()
+            cursor?.hideNow()
         }
     }
 
@@ -146,7 +151,7 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
         }
 
         val screenshotJpeg = if (includeScreenshot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            captureScaledScreenshotJpeg()
+            cursor?.hiddenDuring { captureScaledScreenshotJpeg() } ?: captureScaledScreenshotJpeg()
         } else {
             null
         }
@@ -328,6 +333,9 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
                 targetNode.refresh()
             } catch (_: Exception) {
             }
+        }
+        pointAt(targetNode, action.x, action.y, width, height)
+        if (targetNode != null) {
             val clicked = clickNodeOrParent(targetNode)
             if (clicked) {
                 return ActionExecutionResult(true, "Tapped element #${action.targetId} (${action.label})")
@@ -356,6 +364,27 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
         )
     }
 
+    /** Moves the visible cursor to the node (or the fallback point) and shows a click. */
+    private suspend fun pointAt(
+        node: AccessibilityNodeInfo?,
+        fallbackX: Int?,
+        fallbackY: Int?,
+        width: Int,
+        height: Int
+    ) {
+        val pointer = cursor ?: return
+        val bounds = Rect()
+        node?.getBoundsInScreen(bounds)
+        val hasBounds = bounds.width() > 4 && bounds.height() > 4
+        val px = (if (hasBounds) bounds.centerX() else fallbackX) ?: return
+        val py = (if (hasBounds) bounds.centerY() else fallbackY) ?: return
+        pointer.moveTo(
+            px.coerceIn(1, width - 1).toFloat(),
+            py.coerceIn(1, height - 1).toFloat()
+        )
+        pointer.click()
+    }
+
     private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
         var current: AccessibilityNodeInfo? = node
         var depth = 0
@@ -379,6 +408,8 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
                 target.refresh()
             } catch (_: Exception) {
             }
+            val (screenWidth, screenHeight) = getScreenSize()
+            pointAt(target, null, null, screenWidth, screenHeight)
             // If target is a placeholder (e.g., YouTube "Add a comment..."), tap it first so the real EditText opens.
             if (!target.isEditable) {
                 val bounds = Rect()
@@ -560,6 +591,10 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
         val path = Path().apply {
             moveTo(startX, startY)
             lineTo(endX, endY)
+        }
+        cursor?.let {
+            it.moveTo(startX, startY)
+            it.drag(endX, endY, durationMs)
         }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
