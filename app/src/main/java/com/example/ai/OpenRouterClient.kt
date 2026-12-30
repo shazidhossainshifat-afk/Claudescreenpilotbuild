@@ -18,7 +18,7 @@ import java.net.UnknownHostException
 private const val TAG = "OpenRouterClient"
 private const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 private const val CONNECT_TIMEOUT_MS = 15_000
-private const val READ_TIMEOUT_MS = 40_000
+private const val READ_TIMEOUT_MS = 75_000
 
 open class OpenRouterApiException(
     message: String,
@@ -162,7 +162,7 @@ class OpenRouterClient {
         val payload = JSONObject().apply {
             put("model", OPENROUTER_DEFAULT_MODEL_ID)
             put("temperature", 0.3)
-            put("max_tokens", 1024)
+            put("max_tokens", 8192)
             if (useJsonObjectFormat) {
                 put("response_format", JSONObject().put("type", "json_object"))
             }

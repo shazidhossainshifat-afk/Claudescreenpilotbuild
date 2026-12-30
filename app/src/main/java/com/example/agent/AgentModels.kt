@@ -150,6 +150,14 @@ sealed interface AgentAction {
         override val label: String = "Open $appName"
     ) : AgentAction
 
+    data class FileTask(
+        val op: FileOp,
+        val path: String,
+        val destPath: String = "",
+        val content: String = "",
+        override val label: String = "File ${op.name.lowercase()}"
+    ) : AgentAction
+
     data class Wait(
         val durationMs: Long = 1200L,
         override val label: String = "Wait"

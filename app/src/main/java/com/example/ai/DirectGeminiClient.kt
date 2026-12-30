@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "DirectGeminiClient"
 private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 private const val CONNECT_TIMEOUT_MS = 15_000
-private const val READ_TIMEOUT_MS = 35_000
+private const val READ_TIMEOUT_MS = 75_000
 
 private val EXCLUDED_MODEL_TOKENS = listOf(
     "tts", "image", "imagen", "veo", "embedding", "aqa",
@@ -335,7 +335,7 @@ class DirectGeminiClient {
         val genConfig = JSONObject().apply {
             put("responseMimeType", "application/json")
             put("temperature", 0.2)
-            put("maxOutputTokens", 2048)
+            put("maxOutputTokens", 16384)
             if (useResponseSchema) {
                 put("responseSchema", buildActionJsonSchema())
             }
@@ -455,7 +455,7 @@ class DirectGeminiClient {
                             JSONArray(
                                 listOf(
                                     "tap", "type_text", "scroll", "swipe",
-                                    "global", "launch_app", "wait", "ask_user", "done"
+                                    "global", "launch_app", "file", "wait", "ask_user", "done"
                                 )
                             )
                         )
@@ -482,6 +482,14 @@ class DirectGeminiClient {
                         .put("enum", JSONArray(listOf("home", "back", "recents", "notifications", "quick_settings")))
                 )
                 .put("appName", JSONObject().put("type", "STRING"))
+                .put(
+                    "fileOp",
+                    JSONObject()
+                        .put("type", "STRING")
+                        .put("enum", JSONArray(listOf("list", "read", "write", "append", "mkdir", "copy", "move", "delete")))
+                )
+                .put("path", JSONObject().put("type", "STRING"))
+                .put("destPath", JSONObject().put("type", "STRING"))
                 .put("label", JSONObject().put("type", "STRING"))
                 .put("question", JSONObject().put("type", "STRING"))
                 .put("summary", JSONObject().put("type", "STRING"))

@@ -1,5 +1,10 @@
 package com.example.agent
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import android.os.Environment
+import android.net.Uri
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ClipData
@@ -308,9 +313,57 @@ class ScreenPilotAccessibilityService : AccessibilityService() {
             }
             is AgentAction.Global -> executeGlobal(action.action)
             is AgentAction.LaunchApp -> executeLaunchApp(action.appName)
+            is AgentAction.FileTask -> executeFile(action, approved = false)
             is AgentAction.Wait -> ActionExecutionResult(true, "Waited ${action.durationMs}ms")
             is AgentAction.AskUser -> ActionExecutionResult(true, action.question)
             is AgentAction.Done -> ActionExecutionResult(true, action.summary)
+        }
+    }
+
+    private fun agentFiles() = AgentFiles(Environment.getExternalStorageDirectory(), ::writePdf)
+
+    private fun hasFileAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+
+    fun fileApprovalQuestion(action: AgentAction): String? =
+        if (action is AgentAction.FileTask && hasFileAccess()) {
+            agentFiles().approvalQuestion(action)
+        } else {
+            null
+        }
+
+    suspend fun executeFile(
+        action: AgentAction.FileTask,
+        approved: Boolean
+    ): ActionExecutionResult {
+        if (!hasFileAccess()) {
+            openFileAccessSettings()
+            return ActionExecutionResult(
+                false,
+                "File access is off. Use ask_user to ask the user to turn it on for this app, then retry."
+            )
+        }
+        return withContext(Dispatchers.IO) { agentFiles().run(action, approved) }
+    }
+
+    private fun openFileAccessSettings() {
+        val settingsAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+        } else {
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+        }
+        try {
+            startActivity(
+                Intent(settingsAction, Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to open file access settings", e)
         }
     }
 

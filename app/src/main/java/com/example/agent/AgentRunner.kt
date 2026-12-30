@@ -518,13 +518,14 @@ class AgentRunner(
                 }
 
                 // 4. Handle Sensitive Confirmation or AskUser
-                val needsConfirmation = decision.action is AgentAction.AskUser ||
+                val fileQuestion = service.fileApprovalQuestion(decision.action)
+                val needsConfirmation = decision.action is AgentAction.AskUser || fileQuestion != null ||
                     (settings.confirmSensitiveActions && decision.isSensitive)
 
                 if (needsConfirmation) {
                     val question = when (val a = decision.action) {
                         is AgentAction.AskUser -> a.question
-                        else -> "Gemini wants to \"${decision.action.label}\". Proceed?"
+                        else -> fileQuestion ?: "Gemini wants to \"${decision.action.label}\". Proceed?"
                     }
                     val deferred = CompletableDeferred<Boolean>()
                     confirmDeferred = deferred
@@ -619,6 +620,9 @@ class AgentRunner(
                 val execResult = if (decision.action is AgentAction.Wait) {
                     delay(decision.action.durationMs.coerceIn(400L, 4000L))
                     ActionExecutionResult(true, "Waited ${decision.action.durationMs}ms")
+                } else if (decision.action is AgentAction.FileTask) {
+                    // Reaching this point with a file question means the user approved it above.
+                    service.executeFile(decision.action, approved = fileQuestion != null)
                 } else {
                     service.executeAction(decision.action)
                 }
@@ -628,7 +632,8 @@ class AgentRunner(
                     tapAction.label.contains("navigate up", ignoreCase = true) ||
                         tapAction.label.contains("back", ignoreCase = true)
                     )
-                lastActionPackage = snapshot.packageName
+                // File work does not change the screen, so it must not trip the loop guard.
+                lastActionPackage = if (decision.action is AgentAction.FileTask) "" else snapshot.packageName
                 lastActionLabel = decision.action.label
                 lastTapX = tapAction?.x ?: -1
                 lastTapY = tapAction?.y ?: -1
