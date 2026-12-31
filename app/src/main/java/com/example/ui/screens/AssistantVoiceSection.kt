@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.example.agent.AssistantLanguage
 import com.example.data.AgentSettings
 import com.example.data.TtsEngineType
-import com.example.voice.chotu.CHOTU_VOICES
+import com.example.voice.kokoro.KOKORO_VOICES
 import com.example.voice.DEFAULT_GEMINI_TTS_MODEL
 import com.example.voice.GEMINI_TTS_VOICES
 import com.example.voice.GEMINI_VOICE_EXPRESSIONS
@@ -78,8 +78,8 @@ fun AssistantVoiceCard(
     onTestVoice: () -> Unit,
     onStopSpeaking: () -> Unit,
     onSelectTtsEngine: (TtsEngineType) -> Unit,
-    onSelectChotuVoice: (String) -> Unit,
-    onDownloadChotu: () -> Unit
+    onSelectKokoroVoice: (String) -> Unit,
+    onDownloadKokoro: () -> Unit
 ) {
     var nameDraft by remember(settings.assistantName) { mutableStateOf(settings.assistantName) }
     var ownerDraft by remember(settings.ownerName) { mutableStateOf(settings.ownerName) }
@@ -112,12 +112,12 @@ fun AssistantVoiceCard(
                     )
                     Column {
                         Text(
-                            text = if (settings.usingChotu) "Chotu TTS" else "Gemini Live TTS",
+                            text = if (settings.usingKokoro) "Kokoro TTS" else "Gemini Live TTS",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (settings.usingChotu) "on-device • English" else buildString {
+                            text = if (settings.usingKokoro) "on-device • English" else buildString {
                                 append(voiceOutputState.lastModelUsed.ifBlank { DEFAULT_GEMINI_TTS_MODEL })
                                 if (voiceOutputState.switchedFromModelId != null) append(" (auto)")
                             },
@@ -165,39 +165,39 @@ fun AssistantVoiceCard(
                 EngineOptionRow(
                     title = "Gemini Voice",
                     subtitle = "Online • Bengali, Hindi, English • uses API quota",
-                    selected = !settings.usingChotu,
+                    selected = !settings.usingKokoro,
                     onClick = { onSelectTtsEngine(TtsEngineType.GEMINI) },
                     testTag = "tts_engine_gemini"
                 )
                 EngineOptionRow(
-                    title = "Chotu TTS",
+                    title = "Kokoro TTS",
                     subtitle = "On-device • English only • no voice quota",
-                    selected = settings.usingChotu,
-                    onClick = { onSelectTtsEngine(TtsEngineType.CHOTU) },
-                    testTag = "tts_engine_chotu"
+                    selected = settings.usingKokoro,
+                    onClick = { onSelectTtsEngine(TtsEngineType.KOKORO) },
+                    testTag = "tts_engine_kokoro"
                 )
-                if (settings.usingChotu) {
-                    val percent = voiceOutputState.chotuDownloadPercent
+                if (settings.usingKokoro) {
+                    val percent = voiceOutputState.kokoroDownloadPercent
                     when {
                         percent != null -> Text(
-                            text = "Downloading Chotu... $percent%",
+                            text = "Downloading Kokoro... $percent%",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        !voiceOutputState.chotuInstalled -> Button(
-                            onClick = onDownloadChotu,
-                            modifier = Modifier.fillMaxWidth().testTag("chotu_download_button")
+                        !voiceOutputState.kokoroInstalled -> Button(
+                            onClick = onDownloadKokoro,
+                            modifier = Modifier.fillMaxWidth().testTag("kokoro_download_button")
                         ) {
-                            Text("Download Chotu (about 1.3 MB)")
+                            Text("Download Kokoro (about 97 MB)")
                         }
                         else -> Text(
-                            text = "Chotu is ready. AI replies will be in English.",
+                            text = "Kokoro is ready. AI replies will be in English.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
-                voiceOutputState.chotuNote?.let {
+                voiceOutputState.kokoroNote?.let {
                     Text(
                         text = it,
                         style = MaterialTheme.typography.bodySmall,
@@ -206,7 +206,7 @@ fun AssistantVoiceCard(
                 }
             }
 
-            if (!settings.usingChotu) {
+            if (!settings.usingKokoro) {
             Text(
                 text = buildString {
                     append("Defaults to the highest-quota voice model (gemini-3.8-flash-lite-tts) with Speaker 1 — ")
@@ -308,8 +308,8 @@ fun AssistantVoiceCard(
 
             VoiceToggleRow(
                 title = "Speak replies (${settings.activeVoiceName})",
-                subtitle = if (settings.usingChotu) {
-                    "On-device Chotu voice"
+                subtitle = if (settings.usingKokoro) {
+                    "On-device Kokoro voice"
                 } else {
                     "Fast streaming Gemini 3.8 Flash TTS with ${settings.voiceExpression} expression"
                 },
@@ -369,7 +369,7 @@ fun AssistantVoiceCard(
                 testTag = "toggle_speak_progress"
             )
 
-            if (!settings.usingChotu) {
+            if (!settings.usingKokoro) {
             // Expression chips (Default: Friendly)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -415,7 +415,7 @@ fun AssistantVoiceCard(
             }
             }
 
-            if (!settings.usingChotu) {
+            if (!settings.usingKokoro) {
             // Language selector
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -461,20 +461,20 @@ fun AssistantVoiceCard(
             }
             }
 
-            if (settings.usingChotu) {
+            if (settings.usingKokoro) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Chotu Voice",
+                        text = "Kokoro Voice",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    CHOTU_VOICES.forEach { option ->
+                    KOKORO_VOICES.forEach { option ->
                         EngineOptionRow(
                             title = option.label,
                             subtitle = option.description,
-                            selected = settings.chotuVoice == option.id,
-                            onClick = { onSelectChotuVoice(option.id) },
-                            testTag = "chotu_voice_${option.id}"
+                            selected = settings.kokoroVoice == option.id,
+                            onClick = { onSelectKokoroVoice(option.id) },
+                            testTag = "kokoro_voice_${option.id}"
                         )
                     }
                 }

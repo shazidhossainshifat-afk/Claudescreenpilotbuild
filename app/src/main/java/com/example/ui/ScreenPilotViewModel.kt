@@ -186,9 +186,9 @@ class ScreenPilotViewModel(application: Application) : AndroidViewModel(applicat
 
     fun selectTtsEngine(type: TtsEngineType) = engine.selectTtsEngine(type)
 
-    fun selectChotuVoice(voice: String) = engine.selectChotuVoice(voice)
+    fun selectKokoroVoice(voice: String) = engine.selectKokoroVoice(voice)
 
-    fun downloadChotu() = engine.downloadChotu()
+    fun downloadKokoro() = engine.downloadKokoro()
 
     fun setVoiceExpression(expression: String) = engine.setVoiceExpression(expression)
 

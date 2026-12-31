@@ -9,10 +9,11 @@ import android.util.Log
 import com.example.agent.AssistantLanguage
 import com.example.ai.DirectGeminiApiException
 import com.example.data.AgentSettings
-import com.example.voice.chotu.ChotuModelStore
-import com.example.voice.chotu.ChotuTtsEngine
-import com.example.voice.chotu.chotuCanSpeak
-import com.example.voice.chotu.chotuVoiceLabel
+import com.example.voice.kokoro.KokoroModelStore
+import com.example.voice.kokoro.KokoroTtsEngine
+import com.example.voice.kokoro.kokoroCanSpeak
+import com.example.voice.kokoro.kokoroVoiceLabel
+import com.example.voice.kokoro.splitSentences
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.InlineDataPart
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -121,11 +123,11 @@ data class VoiceOutputState(
     val cooldownRemainingSeconds: Long = 0L,
     val cooldownModelIds: Set<String> = emptySet(),
     val errorMessage: String? = null,
-    val chotuInstalled: Boolean = false,
-    /** Download percent while Chotu files are being fetched, otherwise null. */
-    val chotuDownloadPercent: Int? = null,
-    /** Why Chotu was not used (download error, non-English text...). */
-    val chotuNote: String? = null
+    val kokoroInstalled: Boolean = false,
+    /** Download percent while Kokoro files are being fetched, otherwise null. */
+    val kokoroDownloadPercent: Int? = null,
+    /** Why Kokoro was not used (download error, non-English text...). */
+    val kokoroNote: String? = null
 )
 
 private data class GeneratedAudio(
@@ -171,13 +173,13 @@ class AssistantVoiceManager(context: Context) {
     @Volatile
     private var playbackGeneration = 0L
     private var onSpeechFinished: ((wasInterrupted: Boolean) -> Unit)? = null
-    private val chotuStore = ChotuModelStore(context)
-    private val chotuEngine = ChotuTtsEngine(context, chotuStore)
-    private var chotuDownloadJob: Job? = null
+    private val kokoroStore = KokoroModelStore(context)
+    private val kokoroEngine = KokoroTtsEngine(context, kokoroStore)
+    private var kokoroDownloadJob: Job? = null
     @Volatile
     private var smoothedMouth = 0f
 
-    private val _state = MutableStateFlow(VoiceOutputState(chotuInstalled = chotuStore.isInstalled()))
+    private val _state = MutableStateFlow(VoiceOutputState(kokoroInstalled = kokoroStore.isInstalled()))
     val state: StateFlow<VoiceOutputState> = _state.asStateFlow()
 
     private val _mouthOpenness = MutableStateFlow(0f)
@@ -193,38 +195,51 @@ class AssistantVoiceManager(context: Context) {
         )
     }
 
-    fun downloadChotu() {
-        if (chotuDownloadJob?.isActive == true || chotuStore.isInstalled()) return
-        _state.value = _state.value.copy(chotuDownloadPercent = 0, chotuNote = null)
-        chotuDownloadJob = scope.launch {
+    fun downloadKokoro() {
+        if (kokoroDownloadJob?.isActive == true || kokoroStore.isInstalled()) return
+        _state.value = _state.value.copy(kokoroDownloadPercent = 0, kokoroNote = null)
+        kokoroDownloadJob = scope.launch {
             try {
-                chotuStore.download { percent ->
+                kokoroStore.download { percent ->
                     scope.launch {
-                        if (_state.value.chotuDownloadPercent != null) {
-                            _state.value = _state.value.copy(chotuDownloadPercent = percent)
+                        if (_state.value.kokoroDownloadPercent != null) {
+                            _state.value = _state.value.copy(kokoroDownloadPercent = percent)
                         }
                     }
                 }
-                _state.value = _state.value.copy(chotuInstalled = true, chotuDownloadPercent = null)
+                _state.value = _state.value.copy(kokoroInstalled = true, kokoroDownloadPercent = null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Chotu download failed", e)
+                Log.e(TAG, "Kokoro download failed", e)
                 _state.value = _state.value.copy(
-                    chotuDownloadPercent = null,
-                    chotuNote = e.localizedMessage ?: "Chotu download failed."
+                    kokoroDownloadPercent = null,
+                    kokoroNote = e.localizedMessage ?: "Kokoro download failed."
                 )
             }
         }
     }
 
-    private suspend fun speakWithChotu(gen: Long, text: String, voice: String, playbackSpeed: Float) =
+    private suspend fun speakWithKokoro(gen: Long, text: String, voice: String, playbackSpeed: Float) =
         withContext(Dispatchers.IO) {
+            // One sentence at a time: the next one is generated while this one plays.
+            // Every queued piece is a whole sentence, so a slow phone pauses between
+            // sentences instead of crackling inside a word.
+            val queue = Channel<ByteArray>(capacity = 3)
+            val producer = launch {
+                for (sentence in splitSentences(text)) {
+                    if (gen != playbackGeneration) break
+                    val samples = kokoroEngine.synthesize(sentence, voice) ?: continue
+                    queue.send(floatToPcm16(samples))
+                }
+                queue.close()
+            }
+
             var track: AudioTrack? = null
             try {
-                chotuEngine.synthesize(text, voice) { samples ->
-                    if (gen != playbackGeneration) return@synthesize false
-                    val output = track ?: createStreamingTrack(DEFAULT_PCM_RATE, playbackSpeed).also {
+                for (pcm in queue) {
+                    if (gen != playbackGeneration) break
+                    val active = track ?: createStreamingTrack(DEFAULT_PCM_RATE, playbackSpeed).also {
                         track = it
                         activeTrack = it
                         it.play()
@@ -234,23 +249,23 @@ class AssistantVoiceManager(context: Context) {
                             errorMessage = null
                         )
                     }
-                    writePcmWithLipSync(gen, output, floatToPcm16(samples), DEFAULT_PCM_RATE)
-                    gen == playbackGeneration
+                    writePcmWithLipSync(gen, active, pcm, DEFAULT_PCM_RATE)
                 }
-                val output = track
-                if (output != null && gen == playbackGeneration) {
+                val played = track
+                check(played != null || gen != playbackGeneration) { "Kokoro could not read this text." }
+                if (played != null && gen == playbackGeneration) {
                     // Short silence so the last syllable is not cut off.
-                    writePcmWithLipSync(gen, output, ByteArray(DEFAULT_PCM_RATE / 2), DEFAULT_PCM_RATE)
-                    awaitTrackDrain(gen, output)
+                    writePcmWithLipSync(gen, played, ByteArray(DEFAULT_PCM_RATE / 2), DEFAULT_PCM_RATE)
+                    awaitTrackDrain(gen, played)
                 }
             } finally {
-                val output = track
-                if (output != null) {
-                    if (activeTrack === output) {
+                producer.cancel()
+                track?.let {
+                    if (activeTrack === it) {
                         releaseAudioTrack()
                     } else {
                         try {
-                            output.release()
+                            it.release()
                         } catch (_: Exception) {
                         }
                     }
@@ -275,8 +290,8 @@ class AssistantVoiceManager(context: Context) {
         val activeModel = _state.value.lastModelUsed.ifBlank { DEFAULT_GEMINI_TTS_MODEL }
         _state.value = _state.value.copy(
             isReady = true,
-            activeVoiceLabel = if (settings.usingChotu) {
-                "${chotuVoiceLabel(settings.chotuVoice)} • Chotu (offline)"
+            activeVoiceLabel = if (settings.usingKokoro) {
+                "${kokoroVoiceLabel(settings.kokoroVoice)} • Kokoro (offline)"
             } else {
                 "$voice • ${settings.voiceExpression} • ${shortModelLabel(activeModel)}"
             },
@@ -323,41 +338,41 @@ class AssistantVoiceManager(context: Context) {
             isCoolingDown = false,
             cooldownRemainingSeconds = 0L,
             errorMessage = null,
-            chotuNote = null
+            kokoroNote = null
         )
 
         synthesisJob = scope.launch {
             try {
-                var chotuPlayed = false
-                if (settings.usingChotu) {
+                var kokoroPlayed = false
+                if (settings.usingKokoro) {
                     val problem = when {
-                        !chotuStore.isInstalled() -> "Chotu is not downloaded yet."
-                        !chotuCanSpeak(cleaned) -> "Chotu reads English only."
+                        !kokoroStore.isInstalled() -> "Kokoro is not downloaded yet."
+                        !kokoroCanSpeak(cleaned) -> "Kokoro reads English only."
                         else -> null
                     }
                     if (problem == null) {
                         _state.value = _state.value.copy(
-                            activeVoiceLabel = "${chotuVoiceLabel(settings.chotuVoice)} • Chotu (offline)"
+                            activeVoiceLabel = "${kokoroVoiceLabel(settings.kokoroVoice)} • Kokoro (offline)"
                         )
                         try {
-                            speakWithChotu(gen, cleaned, settings.chotuVoice, settings.voiceRate)
-                            chotuPlayed = true
+                            speakWithKokoro(gen, cleaned, settings.kokoroVoice, settings.voiceRate)
+                            kokoroPlayed = true
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) {
                             // Includes native library load errors.
-                            Log.e(TAG, "Chotu TTS failed", t)
+                            Log.e(TAG, "Kokoro TTS failed", t)
                             _state.value = _state.value.copy(
-                                chotuNote = "Chotu failed (${t.message?.take(80)}). Used Gemini voice."
+                                kokoroNote = "Kokoro failed (${t.message?.take(80)}). Used Gemini voice."
                             )
                         }
                     } else {
-                        _state.value = _state.value.copy(chotuNote = "$problem Used Gemini voice.")
+                        _state.value = _state.value.copy(kokoroNote = "$problem Used Gemini voice.")
                     }
                     if (gen != playbackGeneration) return@launch
                 }
 
-                val playedNaturally = if (chotuPlayed) {
+                val playedNaturally = if (kokoroPlayed) {
                     true
                 } else if (settings.usingCustomApiKey) {
                     synthesizeAndStreamDirect(

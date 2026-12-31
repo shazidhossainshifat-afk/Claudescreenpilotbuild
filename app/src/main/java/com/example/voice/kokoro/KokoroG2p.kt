@@ -1,13 +1,12 @@
-package com.example.voice.chotu
+package com.example.voice.kokoro
 
 /**
  * Small English text-to-phoneme converter (misaki / Kokoro phoneme set).
  * Pure Kotlin, so it can be unit-tested on the JVM.
  *
- * The official Chotu packages use the "uccharan" G2P, which has no Android port,
- * so this uses the misaki US / British lexicons plus simple rules for unknown words.
+ * Uses the misaki US / British lexicons plus simple rules for unknown words.
  */
-class ChotuG2p(private val british: Boolean = false, private val lookup: (String) -> String?) {
+class KokoroG2p(private val british: Boolean = false, private val lookup: (String) -> String?) {
 
     fun phonemize(text: String): String {
         val tokens = TOKEN.findAll(normalize(text)).map { it.value }.toList()

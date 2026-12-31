@@ -1,4 +1,4 @@
-package com.example.voice.chotu
+package com.example.voice.kokoro
 
 /** Binary search over a byte-sorted "word<TAB>phonemes" file; avoids a 180k-entry HashMap. */
 class SortedLexicon(private val data: ByteArray) {

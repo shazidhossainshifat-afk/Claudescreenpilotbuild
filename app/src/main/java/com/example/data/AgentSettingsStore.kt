@@ -6,19 +6,19 @@ import com.example.agent.AssistantLanguage
 import com.example.agent.DiscoveredGeminiModel
 import com.example.agent.GeminiModelOption
 import com.example.agent.OPENROUTER_DEFAULT_MODEL_ID
-import com.example.voice.chotu.DEFAULT_CHOTU_VOICE
-import com.example.voice.chotu.chotuVoiceLabel
+import com.example.voice.kokoro.DEFAULT_KOKORO_VOICE
+import com.example.voice.kokoro.kokoroVoiceLabel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class TtsEngineType { GEMINI, CHOTU }
+enum class TtsEngineType { GEMINI, KOKORO }
 
 data class AgentSettings(
     val ttsEngine: TtsEngineType = TtsEngineType.GEMINI,
-    val chotuVoice: String = DEFAULT_CHOTU_VOICE,
+    val kokoroVoice: String = DEFAULT_KOKORO_VOICE,
     val aiProvider: AiProvider = AiProvider.GEMINI,
     val openRouterApiKey: String = "",
     val selectedModel: GeminiModelOption = GeminiModelOption.HYDROGEN,
@@ -50,14 +50,14 @@ data class AgentSettings(
     val activityNotificationsEnabled: Boolean = true,
     val interactionStreak: Int = 1
 ) {
-    val usingChotu: Boolean get() = ttsEngine == TtsEngineType.CHOTU
+    val usingKokoro: Boolean get() = ttsEngine == TtsEngineType.KOKORO
 
-    /** Chotu speaks only English, so replies are written in English while it is selected. */
+    /** Kokoro speaks only English, so replies are written in English while it is selected. */
     val replyLanguage: AssistantLanguage
-        get() = if (usingChotu) AssistantLanguage.ENGLISH else voiceLanguage
+        get() = if (usingKokoro) AssistantLanguage.ENGLISH else voiceLanguage
 
     val activeVoiceName: String
-        get() = if (usingChotu) chotuVoiceLabel(chotuVoice) else selectedVoiceName.ifBlank { "Lora" }
+        get() = if (usingKokoro) kokoroVoiceLabel(kokoroVoice) else selectedVoiceName.ifBlank { "Lora" }
 
     val usingCustomApiKey: Boolean get() = geminiApiKey.isNotBlank()
     val usingOpenRouter: Boolean get() = aiProvider == AiProvider.OPENROUTER
@@ -94,7 +94,7 @@ class AgentSettingsStore(context: Context) {
         ttsEngine = runCatching {
             TtsEngineType.valueOf(prefs.getString(KEY_TTS_ENGINE, null) ?: TtsEngineType.GEMINI.name)
         }.getOrDefault(TtsEngineType.GEMINI),
-        chotuVoice = prefs.getString(KEY_CHOTU_VOICE, DEFAULT_CHOTU_VOICE) ?: DEFAULT_CHOTU_VOICE,
+        kokoroVoice = prefs.getString(KEY_KOKORO_VOICE, DEFAULT_KOKORO_VOICE) ?: DEFAULT_KOKORO_VOICE,
         aiProvider = runCatching {
             AiProvider.valueOf(prefs.getString(KEY_AI_PROVIDER, AiProvider.GEMINI.name) ?: AiProvider.GEMINI.name)
         }.getOrDefault(AiProvider.GEMINI),
@@ -302,9 +302,9 @@ class AgentSettingsStore(context: Context) {
         it.copy(ttsEngine = engine)
     }
 
-    fun updateChotuVoice(voice: String) = update {
-        prefs.edit().putString(KEY_CHOTU_VOICE, voice).apply()
-        it.copy(chotuVoice = voice)
+    fun updateKokoroVoice(voice: String) = update {
+        prefs.edit().putString(KEY_KOKORO_VOICE, voice).apply()
+        it.copy(kokoroVoice = voice)
     }
 
     fun updateVoiceExpression(expression: String) = update {
@@ -431,7 +431,7 @@ class AgentSettingsStore(context: Context) {
         private const val KEY_VOICE_AUTO_RUN = "voice_auto_run"
         private const val KEY_VOICE_LANGUAGE = "voice_language"
         private const val KEY_TTS_ENGINE = "tts_engine"
-        private const val KEY_CHOTU_VOICE = "chotu_voice"
+        private const val KEY_KOKORO_VOICE = "kokoro_voice"
         private const val KEY_VOICE_NAME = "selected_voice_name"
         private const val KEY_VOICE_EXPRESSION = "voice_expression"
         private const val KEY_VOICE_PITCH = "voice_pitch"

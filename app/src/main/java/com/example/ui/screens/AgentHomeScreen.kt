@@ -288,7 +288,7 @@ fun AgentHomeScreen(
                         ) {
                             Text(
                                 text = if (settings.voiceRepliesEnabled) {
-                                    if (settings.usingChotu) "${settings.activeVoiceName} • Chotu" else "${settings.activeVoiceName} • ${settings.voiceExpression}"
+                                    if (settings.usingKokoro) "${settings.activeVoiceName} • Kokoro" else "${settings.activeVoiceName} • ${settings.voiceExpression}"
                                 } else {
                                     "Muted"
                                 },

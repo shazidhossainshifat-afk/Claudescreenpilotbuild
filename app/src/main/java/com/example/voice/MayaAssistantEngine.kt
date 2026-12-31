@@ -926,16 +926,16 @@ class MayaAssistantEngine private constructor(context: Context) {
     fun selectTtsEngine(engine: TtsEngineType) {
         voiceOutputManager.stopSpeaking(notifyInterrupted = false)
         settingsStore.updateTtsEngine(engine)
-        if (engine == TtsEngineType.CHOTU) voiceOutputManager.downloadChotu()
+        if (engine == TtsEngineType.KOKORO) voiceOutputManager.downloadKokoro()
         voiceOutputManager.refreshVoiceLabel(settings.value)
     }
 
-    fun selectChotuVoice(voice: String) {
-        settingsStore.updateChotuVoice(voice)
+    fun selectKokoroVoice(voice: String) {
+        settingsStore.updateKokoroVoice(voice)
         voiceOutputManager.refreshVoiceLabel(settings.value)
     }
 
-    fun downloadChotu() = voiceOutputManager.downloadChotu()
+    fun downloadKokoro() = voiceOutputManager.downloadKokoro()
 
     fun setVoiceExpression(expression: String) {
         settingsStore.updateVoiceExpression(expression)
