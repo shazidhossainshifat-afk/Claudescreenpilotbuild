@@ -12,8 +12,40 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: wrapper
+      - name: Reuse the offline model server if already built
+        id: llama
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs/arm64-v8a/libllama_server.so
+          key: llama-server-b13880-v1
+      - name: Build the offline model server (llama.cpp)
+        if: steps.llama.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch b13880 https://github.com/ggml-org/llama.cpp "$RUNNER_TEMP/llama"
+          NDK="$ANDROID_NDK_LATEST_HOME"
+          cmake -S "$RUNNER_TEMP/llama" -B "$RUNNER_TEMP/llama/build" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod \
+            -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build "$RUNNER_TEMP/llama/build" --target llama-server -j "$(nproc)"
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp "$RUNNER_TEMP/llama/build/bin/llama-server" app/src/main/jniLibs/arm64-v8a/libllama_server.so
+          "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip app/src/main/jniLibs/arm64-v8a/libllama_server.so
       - run: cp .env.example .env
-      - run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Debug"
+      # The same signing key every time, so a new APK installs over the old one and
+      # the downloaded models are kept.
+      - name: Reuse the signing key
+        id: key
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: debug-keystore-v1
+      - name: Create the signing key once
+        if: steps.key.outputs.cache-hit != 'true'
+        run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Debug"
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:

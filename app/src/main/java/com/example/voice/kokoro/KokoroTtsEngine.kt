@@ -17,7 +17,9 @@ class KokoroTtsEngine(context: Context, private val store: KokoroModelStore) {
     private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
     private val session: OrtSession by lazy {
         val options = OrtSession.SessionOptions()
-        options.setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+        // Most phones have only two or four fast cores. Spreading the work onto the
+        // slow ones makes every step wait for them.
+        options.setIntraOpNumThreads(2)
         env.createSession(store.modelFile.absolutePath, options)
     }
     private val vocab: Map<Char, Long> by lazy {
@@ -32,9 +34,16 @@ class KokoroTtsEngine(context: Context, private val store: KokoroModelStore) {
         return KokoroG2p(british, lexicon::get)
     }
 
+    private val voiceCache = HashMap<String, ByteArray>()
+
+    /** Loads the model and dictionary ahead of time, so the first reply does not wait for them. */
+    fun warmUp(voice: String) {
+        synthesize("Hello.", voice)
+    }
+
     /** A voice file holds one 256-value style row for every possible input length. */
     private fun styleFor(voice: String, length: Int): FloatArray {
-        val bytes = store.voiceFile(voice).readBytes()
+        val bytes = voiceCache.getOrPut(voice) { store.voiceFile(voice).readBytes() }
         val rows = bytes.size / (STYLE_SIZE * 4)
         val style = FloatArray(STYLE_SIZE)
         ByteBuffer.wrap(bytes, length.coerceIn(0, rows - 1) * STYLE_SIZE * 4, STYLE_SIZE * 4)

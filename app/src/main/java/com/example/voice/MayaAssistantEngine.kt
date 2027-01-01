@@ -160,6 +160,7 @@ class MayaAssistantEngine private constructor(context: Context) {
     val voiceState: StateFlow<VoiceInputState> = voiceManager.state
 
     init {
+        com.example.ai.LocalModel.init(context)
         ActivityNotifier.ensureChannel(appContext)
         engineScope.launch {
             repository.ensureSeedQuickCommands()
@@ -759,7 +760,10 @@ class MayaAssistantEngine private constructor(context: Context) {
     fun setActivityNotificationsEnabled(enabled: Boolean) =
         settingsStore.updateActivityNotificationsEnabled(enabled)
 
-    fun setAiProvider(provider: AiProvider) = settingsStore.updateAiProvider(provider)
+    fun setAiProvider(provider: AiProvider) {
+        if (provider != AiProvider.LOCAL) com.example.ai.LocalModel.stopServer()
+        settingsStore.updateAiProvider(provider)
+    }
 
     fun saveAndVerifyOpenRouterKey(rawKey: String) {
         val cleanKey = rawKey.trim()

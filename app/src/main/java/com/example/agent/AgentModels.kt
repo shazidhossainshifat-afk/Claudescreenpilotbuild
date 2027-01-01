@@ -65,7 +65,8 @@ enum class AssistantLanguage(
 
 enum class AiProvider(val displayName: String) {
     GEMINI("Gemini"),
-    OPENROUTER("OpenRouter")
+    OPENROUTER("OpenRouter"),
+    LOCAL("Offline")
 }
 
 const val OPENROUTER_DEFAULT_MODEL_ID = "openrouter/free"

@@ -54,16 +54,18 @@ data class AgentSettings(
 
     /** Kokoro speaks only English, so replies are written in English while it is selected. */
     val replyLanguage: AssistantLanguage
-        get() = if (usingKokoro) AssistantLanguage.ENGLISH else voiceLanguage
+        get() = if (usingKokoro || usingLocal) AssistantLanguage.ENGLISH else voiceLanguage
 
     val activeVoiceName: String
         get() = if (usingKokoro) kokoroVoiceLabel(kokoroVoice) else selectedVoiceName.ifBlank { "Lora" }
 
     val usingCustomApiKey: Boolean get() = geminiApiKey.isNotBlank()
     val usingOpenRouter: Boolean get() = aiProvider == AiProvider.OPENROUTER
+    val usingLocal: Boolean get() = aiProvider == AiProvider.LOCAL
 
     val activeModelShortLabel: String
         get() = when {
+            usingLocal -> "GUI-Owl"
             usingOpenRouter -> OPENROUTER_DEFAULT_MODEL_ID
             usingCustomApiKey -> selectedDirectModelId.ifBlank {
                 discoveredModels.firstOrNull()?.id ?: "auto"
@@ -73,6 +75,7 @@ data class AgentSettings(
 
     val activeModelDisplayLabel: String
         get() = when {
+            usingLocal -> "GUI-Owl 1.5 2B (offline)"
             usingOpenRouter -> "Free Models Router"
             usingCustomApiKey -> discoveredModels.firstOrNull { it.id == selectedDirectModelId }?.displayName
                 ?: selectedDirectModelId.ifBlank { "Auto Gemini" }

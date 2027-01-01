@@ -11,9 +11,10 @@ import com.example.ai.DirectGeminiApiException
 import com.example.data.AgentSettings
 import com.example.voice.kokoro.KokoroModelStore
 import com.example.voice.kokoro.KokoroTtsEngine
+import com.example.voice.kokoro.canStartPlaying
 import com.example.voice.kokoro.kokoroCanSpeak
 import com.example.voice.kokoro.kokoroVoiceLabel
-import com.example.voice.kokoro.splitSentences
+import com.example.voice.kokoro.splitForSpeech
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.InlineDataPart
@@ -130,6 +131,8 @@ data class VoiceOutputState(
     val kokoroNote: String? = null
 )
 
+private class SpokenPiece(val pcm: ByteArray, val chars: Int, val workSeconds: Double)
+
 private data class GeneratedAudio(
     val bytes: ByteArray,
     val mimeType: String,
@@ -176,6 +179,7 @@ class AssistantVoiceManager(context: Context) {
     private val kokoroStore = KokoroModelStore(context)
     private val kokoroEngine = KokoroTtsEngine(context, kokoroStore)
     private var kokoroDownloadJob: Job? = null
+    private var warmedVoice: String? = null
     @Volatile
     private var smoothedMouth = 0f
 
@@ -220,37 +224,91 @@ class AssistantVoiceManager(context: Context) {
         }
     }
 
+    private fun warmUpKokoro(voice: String) {
+        if (warmedVoice == voice || !kokoroStore.isInstalled()) return
+        warmedVoice = voice
+        scope.launch(Dispatchers.Default) {
+            try {
+                kokoroEngine.warmUp(voice)
+            } catch (t: Throwable) {
+                // Speaking will try again and report the problem.
+                Log.w(TAG, "Kokoro warm-up failed", t)
+            }
+        }
+    }
+
     private suspend fun speakWithKokoro(gen: Long, text: String, voice: String, playbackSpeed: Float) =
         withContext(Dispatchers.IO) {
-            // One sentence at a time: the next one is generated while this one plays.
-            // Every queued piece is a whole sentence, so a slow phone pauses between
-            // sentences instead of crackling inside a word.
-            val queue = Channel<ByteArray>(capacity = 3)
+            // Pieces are generated one after another. Playback starts as soon as the
+            // measured speed of this phone shows it will not have to stop midway.
+            val sentences = splitForSpeech(text)
+            val queue = Channel<SpokenPiece>(capacity = Channel.UNLIMITED)
+            val startedAt = System.currentTimeMillis()
             val producer = launch {
-                for (sentence in splitSentences(text)) {
+                for (sentence in sentences) {
                     if (gen != playbackGeneration) break
-                    val samples = kokoroEngine.synthesize(sentence, voice) ?: continue
-                    queue.send(floatToPcm16(samples))
+                    val began = System.nanoTime()
+                    val samples = kokoroEngine.synthesize(sentence, voice)
+                    queue.send(
+                        SpokenPiece(
+                            pcm = samples?.let { floatToPcm16(it) } ?: ByteArray(0),
+                            chars = sentence.length,
+                            workSeconds = (System.nanoTime() - began) / 1e9
+                        )
+                    )
                 }
                 queue.close()
             }
 
             var track: AudioTrack? = null
             try {
-                for (pcm in queue) {
-                    if (gen != playbackGeneration) break
-                    val active = track ?: createStreamingTrack(DEFAULT_PCM_RATE, playbackSpeed).also {
-                        track = it
-                        activeTrack = it
-                        it.play()
-                        _state.value = _state.value.copy(
-                            isSynthesizing = false,
-                            isSpeaking = true,
-                            errorMessage = null
-                        )
+                val waiting = ArrayList<ByteArray>()
+                var received = 0
+                var chars = 0
+                var audioSeconds = 0.0
+                var workSeconds = 0.0
+
+                fun playWaiting() {
+                    for (pcm in waiting) {
+                        if (pcm.isEmpty() || gen != playbackGeneration) continue
+                        val active = track ?: createStreamingTrack(DEFAULT_PCM_RATE, playbackSpeed).also {
+                            track = it
+                            activeTrack = it
+                            it.play()
+                            val waited = (System.currentTimeMillis() - startedAt) / 1000f
+                            _state.value = _state.value.copy(
+                                isSynthesizing = false,
+                                isSpeaking = true,
+                                errorMessage = null,
+                                activeVoiceLabel = "${kokoroVoiceLabel(voice)} • Kokoro • ${"%.1f".format(waited)}s"
+                            )
+                        }
+                        writePcmWithLipSync(gen, active, pcm, DEFAULT_PCM_RATE)
                     }
-                    writePcmWithLipSync(gen, active, pcm, DEFAULT_PCM_RATE)
+                    waiting.clear()
                 }
+
+                for (piece in queue) {
+                    if (gen != playbackGeneration) break
+                    received++
+                    waiting += piece.pcm
+                    if (piece.pcm.isNotEmpty()) {
+                        chars += piece.chars
+                        workSeconds += piece.workSeconds
+                        audioSeconds += piece.pcm.size / (DEFAULT_PCM_RATE * 2.0)
+                    }
+                    val ready = track != null || (
+                        chars > 0 && canStartPlaying(
+                            bufferedSeconds = waiting.sumOf { it.size } / (DEFAULT_PCM_RATE * 2.0),
+                            remainingChars = sentences.drop(received).map { it.length },
+                            secondsPerChar = audioSeconds / chars,
+                            costPerSecond = workSeconds / audioSeconds,
+                            playbackRate = playbackSpeed.coerceIn(0.80f, 1.30f).toDouble()
+                        )
+                        )
+                    if (ready) playWaiting()
+                }
+                playWaiting()
                 val played = track
                 check(played != null || gen != playbackGeneration) { "Kokoro could not read this text." }
                 if (played != null && gen == playbackGeneration) {
@@ -286,6 +344,7 @@ class AssistantVoiceManager(context: Context) {
     }
 
     fun refreshVoiceLabel(settings: AgentSettings) {
+        if (settings.usingKokoro) warmUpKokoro(settings.kokoroVoice)
         val voice = settings.selectedVoiceName.ifBlank { DEFAULT_GEMINI_VOICE_NAME }
         val activeModel = _state.value.lastModelUsed.ifBlank { DEFAULT_GEMINI_TTS_MODEL }
         _state.value = _state.value.copy(
