@@ -35,6 +35,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import com.example.voice.asr.AsrModelStore
+import com.example.voice.asr.TinyAsrNative
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +84,8 @@ fun AssistantVoiceCard(
     onStopSpeaking: () -> Unit,
     onSelectTtsEngine: (TtsEngineType) -> Unit,
     onSelectKokoroVoice: (String) -> Unit,
+    onSelectSpeechEngine: (Boolean) -> Unit,
+    onSelectSpeechLanguage: (String) -> Unit,
     onDownloadKokoro: () -> Unit
 ) {
     var nameDraft by remember(settings.assistantName) { mutableStateOf(settings.assistantName) }
@@ -154,6 +161,8 @@ fun AssistantVoiceCard(
                     }
                 }
             }
+
+            SpeechInputOptions(settings, onSelectSpeechEngine, onSelectSpeechLanguage)
 
             // Which engine speaks the AI replies
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -728,5 +737,77 @@ private fun VoiceToggleRow(
             enabled = enabled,
             modifier = Modifier.testTag(testTag)
         )
+    }
+}
+
+/** How your own speech is turned into text. */
+@Composable
+private fun SpeechInputOptions(
+    settings: AgentSettings,
+    onSelectEngine: (Boolean) -> Unit,
+    onSelectLanguage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val download by AsrModelStore.state.collectAsState()
+    LaunchedEffect(Unit) { AsrModelStore.refresh(context) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Your Speech Recognition",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        EngineOptionRow(
+            title = "Phone (Google)",
+            subtitle = "The recognizer built into your phone",
+            selected = !settings.useTinyAsr,
+            onClick = { onSelectEngine(false) },
+            testTag = "speech_engine_system"
+        )
+        EngineOptionRow(
+            title = "TinyASR",
+            subtitle = "On-device • বাংলা + English",
+            selected = settings.useTinyAsr,
+            onClick = { onSelectEngine(true) },
+            testTag = "speech_engine_tinyasr"
+        )
+        if (settings.useTinyAsr) {
+            val percent = download.percent
+            when {
+                percent != null -> Text(
+                    text = "Downloading speech models... $percent%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                !download.installed -> Button(
+                    onClick = { AsrModelStore.download(context) },
+                    modifier = Modifier.fillMaxWidth().testTag("tinyasr_download_button")
+                ) {
+                    Text("Download speech models (about 75 MB)")
+                }
+                !TinyAsrNative.available -> Text(
+                    text = "TinyASR is missing from this build. The phone recognizer is used.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                else -> Text(
+                    text = "TinyASR is ready.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            download.error?.let {
+                Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            listOf("bn" to "I speak বাংলা", "en" to "I speak English", "auto" to "Auto detect").forEach { (code, label) ->
+                EngineOptionRow(
+                    title = label,
+                    subtitle = if (code == "auto") "Can guess wrong on very short commands" else "Most reliable",
+                    selected = settings.speechLanguage == code,
+                    onClick = { onSelectLanguage(code) },
+                    testTag = "speech_language_$code"
+                )
+            }
+        }
     }
 }

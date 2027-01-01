@@ -39,6 +39,9 @@ data class AgentSettings(
     val speakProgressSteps: Boolean = false,
     val voiceAutoRun: Boolean = true,
     val voiceLanguage: AssistantLanguage = AssistantLanguage.AUTO,
+    /** True: TinyASR turns your speech into text; false: the phone's recognizer. */
+    val useTinyAsr: Boolean = false,
+    val speechLanguage: String = "auto",
     val selectedVoiceName: String = "Lora",
     val voiceExpression: String = "Friendly",
     val voicePitch: Float = 1.0f,
@@ -54,18 +57,16 @@ data class AgentSettings(
 
     /** Kokoro speaks only English, so replies are written in English while it is selected. */
     val replyLanguage: AssistantLanguage
-        get() = if (usingKokoro || usingLocal) AssistantLanguage.ENGLISH else voiceLanguage
+        get() = if (usingKokoro) AssistantLanguage.ENGLISH else voiceLanguage
 
     val activeVoiceName: String
         get() = if (usingKokoro) kokoroVoiceLabel(kokoroVoice) else selectedVoiceName.ifBlank { "Lora" }
 
     val usingCustomApiKey: Boolean get() = geminiApiKey.isNotBlank()
     val usingOpenRouter: Boolean get() = aiProvider == AiProvider.OPENROUTER
-    val usingLocal: Boolean get() = aiProvider == AiProvider.LOCAL
 
     val activeModelShortLabel: String
         get() = when {
-            usingLocal -> "GUI-Owl"
             usingOpenRouter -> OPENROUTER_DEFAULT_MODEL_ID
             usingCustomApiKey -> selectedDirectModelId.ifBlank {
                 discoveredModels.firstOrNull()?.id ?: "auto"
@@ -75,7 +76,6 @@ data class AgentSettings(
 
     val activeModelDisplayLabel: String
         get() = when {
-            usingLocal -> "GUI-Owl 1.5 2B (offline)"
             usingOpenRouter -> "Free Models Router"
             usingCustomApiKey -> discoveredModels.firstOrNull { it.id == selectedDirectModelId }?.displayName
                 ?: selectedDirectModelId.ifBlank { "Auto Gemini" }
@@ -127,6 +127,8 @@ class AgentSettingsStore(context: Context) {
                 prefs.getString(KEY_VOICE_LANGUAGE, AssistantLanguage.AUTO.name) ?: AssistantLanguage.AUTO.name
             )
         }.getOrDefault(AssistantLanguage.AUTO),
+        useTinyAsr = prefs.getBoolean("use_tiny_asr", false),
+        speechLanguage = prefs.getString("speech_language", "auto") ?: "auto",
         selectedVoiceName = prefs.getString(KEY_VOICE_NAME, "Lora").orEmpty().let { saved ->
             // Migrate away from legacy Android TextToSpeech voice IDs (which contain hyphens/underscores)
             if (saved.isBlank() || '-' in saved || '_' in saved) "Lora" else saved
@@ -292,6 +294,16 @@ class AgentSettingsStore(context: Context) {
             .putString(KEY_VOICE_LANGUAGE, language.name)
             .apply()
         it.copy(voiceLanguage = language)
+    }
+
+    fun updateUseTinyAsr(enabled: Boolean) = update {
+        prefs.edit().putBoolean("use_tiny_asr", enabled).apply()
+        it.copy(useTinyAsr = enabled)
+    }
+
+    fun updateSpeechLanguage(language: String) = update {
+        prefs.edit().putString("speech_language", language).apply()
+        it.copy(speechLanguage = language)
     }
 
     fun updateSelectedVoiceName(voiceName: String) = update {

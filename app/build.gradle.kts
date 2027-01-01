@@ -64,9 +64,6 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
-  // The offline model server is a program shipped as a native library; it has to be
-  // unpacked on install so that it can be started.
-  packaging { jniLibs { useLegacyPackaging = true } }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

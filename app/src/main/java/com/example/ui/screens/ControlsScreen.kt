@@ -100,6 +100,8 @@ fun ControlsScreen(
     onStopSpeaking: () -> Unit,
     onSelectTtsEngine: (TtsEngineType) -> Unit,
     onSelectKokoroVoice: (String) -> Unit,
+    onSelectSpeechEngine: (Boolean) -> Unit,
+    onSelectSpeechLanguage: (String) -> Unit,
     onDownloadKokoro: () -> Unit,
     onSelectAiProvider: (AiProvider) -> Unit = {},
     onSaveOpenRouterApiKey: (String) -> Unit = {},
@@ -229,6 +231,8 @@ fun ControlsScreen(
                     onSelectVoice = onSelectVoice,
                     onSelectTtsEngine = onSelectTtsEngine,
                     onSelectKokoroVoice = onSelectKokoroVoice,
+                    onSelectSpeechEngine = onSelectSpeechEngine,
+                    onSelectSpeechLanguage = onSelectSpeechLanguage,
                     onDownloadKokoro = onDownloadKokoro,
                     onVoiceExpressionSelect = onVoiceExpressionSelect,
                     onVoiceRateChange = onVoiceRateChange,
@@ -266,7 +270,7 @@ fun ControlsScreen(
                                     .testTag("provider_${provider.name.lowercase()}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
@@ -279,8 +283,7 @@ fun ControlsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = provider.displayName,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
+                                        style = MaterialTheme.typography.titleMedium,
                                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
@@ -288,9 +291,7 @@ fun ControlsScreen(
                         }
                     }
                     Text(
-                        text = if (settings.aiProvider == AiProvider.LOCAL) {
-                            "Runs on this phone without internet. English only. Each step can take minutes on a slow phone."
-                        } else if (settings.aiProvider == AiProvider.OPENROUTER) {
+                        text = if (settings.aiProvider == AiProvider.OPENROUTER) {
                             "Using OpenRouter for replies & screen tasks. Gemini Live TTS remains active for spoken voice if your Gemini key is saved."
                         } else {
                             "Using Google Gemini for replies, screen tasks, and live voice."
@@ -298,14 +299,6 @@ fun ControlsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-
-            if (settings.aiProvider == AiProvider.LOCAL) {
-                item(key = "local_model") {
-                    SectionCard(title = "Offline Model") {
-                        OfflineModelControls()
-                    }
                 }
             }
 

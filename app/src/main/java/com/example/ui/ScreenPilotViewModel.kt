@@ -187,6 +187,8 @@ class ScreenPilotViewModel(application: Application) : AndroidViewModel(applicat
     fun selectTtsEngine(type: TtsEngineType) = engine.selectTtsEngine(type)
 
     fun selectKokoroVoice(voice: String) = engine.selectKokoroVoice(voice)
+    fun selectSpeechEngine(useTinyAsr: Boolean) = engine.selectSpeechEngine(useTinyAsr)
+    fun selectSpeechLanguage(language: String) = engine.selectSpeechLanguage(language)
 
     fun downloadKokoro() = engine.downloadKokoro()
 

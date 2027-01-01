@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import com.example.voice.asr.AsrModelStore
 import com.example.agent.AgentRunState
 import com.example.agent.AgentRunner
 import com.example.agent.AiProvider
@@ -154,14 +155,21 @@ class MayaAssistantEngine private constructor(context: Context) {
     val conversations: StateFlow<List<ConversationMessageEntity>> = repository.conversations
         .stateIn(engineScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val voiceManager = VoiceInputManager(appContext) { spokenText ->
+    private val voiceManager = VoiceInputManager(
+        appContext,
+        tinyAsrLanguage = { settings.value.let { if (it.useTinyAsr) it.speechLanguage else null } }
+    ) { spokenText ->
         handleRecognizedSpeech(spokenText)
     }
     val voiceState: StateFlow<VoiceInputState> = voiceManager.state
 
     init {
-        com.example.ai.LocalModel.init(context)
         ActivityNotifier.ensureChannel(appContext)
+        // Frees the space taken by the offline model that earlier versions could download.
+        engineScope.launch(Dispatchers.IO) {
+            java.io.File(appContext.filesDir, "gui_owl").deleteRecursively()
+            java.io.File(appContext.filesDir, "llama.log").delete()
+        }
         engineScope.launch {
             repository.ensureSeedQuickCommands()
             rescheduleAllEnabledTasks()
@@ -760,10 +768,7 @@ class MayaAssistantEngine private constructor(context: Context) {
     fun setActivityNotificationsEnabled(enabled: Boolean) =
         settingsStore.updateActivityNotificationsEnabled(enabled)
 
-    fun setAiProvider(provider: AiProvider) {
-        if (provider != AiProvider.LOCAL) com.example.ai.LocalModel.stopServer()
-        settingsStore.updateAiProvider(provider)
-    }
+    fun setAiProvider(provider: AiProvider) = settingsStore.updateAiProvider(provider)
 
     fun saveAndVerifyOpenRouterKey(rawKey: String) {
         val cleanKey = rawKey.trim()
@@ -932,6 +937,19 @@ class MayaAssistantEngine private constructor(context: Context) {
         settingsStore.updateTtsEngine(engine)
         if (engine == TtsEngineType.KOKORO) voiceOutputManager.downloadKokoro()
         voiceOutputManager.refreshVoiceLabel(settings.value)
+    }
+
+    fun selectSpeechEngine(useTinyAsr: Boolean) {
+        voiceManager.pauseListening()
+        settingsStore.updateUseTinyAsr(useTinyAsr)
+        if (useTinyAsr) AsrModelStore.download(appContext)
+        rearmHandsFreeIfEligible(delayMs = 150L)
+    }
+
+    fun selectSpeechLanguage(language: String) {
+        voiceManager.pauseListening()
+        settingsStore.updateSpeechLanguage(language)
+        rearmHandsFreeIfEligible(delayMs = 150L)
     }
 
     fun selectKokoroVoice(voice: String) {

@@ -310,8 +310,6 @@ class GeminiAgentPlanner(
         return false
     }
 
-    private val localPlanner = LocalAgentPlanner()
-
     suspend fun planNextStep(
         goal: String,
         snapshot: ScreenSnapshot,
@@ -322,9 +320,6 @@ class GeminiAgentPlanner(
         memoriesContext: String = "",
         onModelSwitched: (newModelId: String, reason: String) -> Unit = { _, _ -> }
     ): PlannerDecision = withContext(Dispatchers.IO) {
-        if (settings.aiProvider == AiProvider.LOCAL) {
-            return@withContext localPlanner.decide(goal, snapshot, history)
-        }
         val promptText = buildString {
             appendLine("YOUR ASSISTANT NAME: ${settings.assistantName} (warm, friendly female AI voice assistant)")
             appendLine("REPLY LANGUAGE RULE: ${settings.replyLanguage.promptInstruction}")

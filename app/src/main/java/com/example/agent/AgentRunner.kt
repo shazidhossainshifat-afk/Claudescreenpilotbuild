@@ -325,7 +325,7 @@ class AgentRunner(
                 }
 
                 val snapshot = service.captureScreenSnapshot(
-                    includeScreenshot = settings.visionEnabled || settings.usingLocal
+                    includeScreenshot = settings.visionEnabled
                 )
 
                 val isPermissionGrantPage = isPermissionGrantSubPage(snapshot)
@@ -400,7 +400,7 @@ class AgentRunner(
                     status = AgentRunStatus.THINKING,
                     activePackage = snapshot.packageName,
                     assistantMood = AssistantMood.LISTENING,
-                    currentActionLabel = if (settings.usingLocal) "Thinking offline (slow)..." else "Asking Gemini..."
+                    currentActionLabel = "Asking Gemini..."
                 )
                 if (settings.showFloatingOverlay) {
                     service.updateOverlay("Thinking...", stepBadge)
@@ -437,9 +437,7 @@ class AgentRunner(
                         if (runId != currentRunId) return
                         planner.planNextStep(
                             goal = goal,
-                            snapshot = service.captureScreenSnapshot(
-                                includeScreenshot = settings.visionEnabled || settings.usingLocal
-                            ),
+                            snapshot = service.captureScreenSnapshot(includeScreenshot = settings.visionEnabled),
                             history = steps,
                             settings = activeSettings,
                             isPlanPreview = false,
@@ -522,12 +520,12 @@ class AgentRunner(
                 // 4. Handle Sensitive Confirmation or AskUser
                 val fileQuestion = service.fileApprovalQuestion(decision.action)
                 val needsConfirmation = decision.action is AgentAction.AskUser || fileQuestion != null ||
-                    ((settings.confirmSensitiveActions || settings.usingLocal) && decision.isSensitive)
+                    (settings.confirmSensitiveActions && decision.isSensitive)
 
                 if (needsConfirmation) {
                     val question = when (val a = decision.action) {
                         is AgentAction.AskUser -> a.question
-                        else -> fileQuestion ?: "ScreenPilot wants to \"${decision.action.label}\". Proceed?"
+                        else -> fileQuestion ?: "Gemini wants to \"${decision.action.label}\". Proceed?"
                     }
                     val deferred = CompletableDeferred<Boolean>()
                     confirmDeferred = deferred
@@ -619,14 +617,7 @@ class AgentRunner(
                     service.updateOverlay(decision.action.label, stepBadge)
                 }
 
-                // Approving happens inside ScreenPilot, so go back to the app and make
-                // sure the same thing is still under the finger before tapping.
-                val lostTarget = needsConfirmation && decision.action is AgentAction.Tap &&
-                    !returnToTarget(service, snapshot, decision.action)
-
-                val execResult = if (lostTarget) {
-                    ActionExecutionResult(false, "Screen changed after approval, so nothing was tapped")
-                } else if (decision.action is AgentAction.Wait) {
+                val execResult = if (decision.action is AgentAction.Wait) {
                     delay(decision.action.durationMs.coerceIn(400L, 4000L))
                     ActionExecutionResult(true, "Waited ${decision.action.durationMs}ms")
                 } else if (decision.action is AgentAction.FileTask) {
@@ -730,26 +721,6 @@ class AgentRunner(
             )
             onTaskFinished(goal, AgentRunStatus.FAILED.name, errMsg, steps.size)
         }
-    }
-
-    private suspend fun returnToTarget(
-        service: ScreenPilotAccessibilityService,
-        before: ScreenSnapshot,
-        tap: AgentAction.Tap
-    ): Boolean {
-        fun labelsAt(snapshot: ScreenSnapshot) = snapshot.elements
-            .filter { tap.x in it.left..it.right && tap.y in it.top..it.bottom }
-            .map { it.text + "|" + it.contentDesc }
-
-        var now = service.captureScreenSnapshot(includeScreenshot = false)
-        if (now.packageName != before.packageName) {
-            val intent = context.packageManager.getLaunchIntentForPackage(before.packageName)
-                ?: return false
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            delay(1800L)
-            now = service.captureScreenSnapshot(includeScreenshot = false)
-        }
-        return now.packageName == before.packageName && labelsAt(now) == labelsAt(before)
     }
 
     private fun handleSideEffects(decision: PlannerDecision) {

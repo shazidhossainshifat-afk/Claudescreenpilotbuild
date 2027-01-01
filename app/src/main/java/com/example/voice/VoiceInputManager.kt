@@ -10,6 +10,15 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import com.example.voice.asr.TinyAsrRecognizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +36,8 @@ data class VoiceInputState(
 
 class VoiceInputManager(
     context: Context,
+    /** The TinyASR language ("auto", "bn", "en"), or null to use the phone's recognizer. */
+    private val tinyAsrLanguage: () -> String?,
     private val onFinalResult: (String) -> Unit
 ) {
     private val appContext = context.applicationContext
@@ -41,6 +52,14 @@ class VoiceInputManager(
     private var isBackgroundMode = false
     private var lastPartialText = ""
     private var consecutiveErrors = 0
+
+    private val tinyAsr = TinyAsrRecognizer(appContext)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var tinyJob: Job? = null
+    private var tinyFinish: AtomicBoolean? = null
+
+    private val useTinyAsr: Boolean
+        get() = tinyAsrLanguage() != null && tinyAsr.isReady
 
     private val _state = MutableStateFlow(VoiceInputState())
     val state: StateFlow<VoiceInputState> = _state.asStateFlow()
@@ -62,7 +81,7 @@ class VoiceInputManager(
         mainHandler.post {
             clearPendingRestart()
 
-            if (!isAvailable) {
+            if (!useTinyAsr && !isAvailable) {
                 _state.value = VoiceInputState(
                     isListening = false,
                     isContinuousMode = continuous,
@@ -99,6 +118,10 @@ class VoiceInputManager(
         mainHandler.post {
             keepAlive = false
             clearPendingRestart()
+            // TinyASR: let it finish what was said so far; it delivers the text itself.
+            tinyFinish?.set(true)
+            tinyFinish = null
+            tinyJob = null
             val salvaged = lastPartialText.trim()
             lastPartialText = ""
             sessionToken++
@@ -182,6 +205,11 @@ class VoiceInputManager(
             return
         }
 
+        if (useTinyAsr) {
+            startTinyAsrSession(token)
+            return
+        }
+
         try {
             val instance = SpeechRecognizer.createSpeechRecognizer(appContext).apply {
                 setRecognitionListener(createListener(token))
@@ -230,12 +258,73 @@ class VoiceInputManager(
         }
     }
 
+    private fun startTinyAsrSession(token: Int) {
+        val language = tinyAsrLanguage() ?: return
+        val finish = AtomicBoolean(false)
+        tinyFinish = finish
+        tinyJob = scope.launch {
+            // True when the user pressed stop: the text is still wanted although the session ended.
+            fun wanted() = token == sessionToken || finish.get()
+            try {
+                val audio = tinyAsr.record(
+                    timeoutMs = if (keepAlive) 0L else 8_000L,
+                    finishNow = { finish.get() },
+                    onReady = {
+                        mainHandler.post {
+                            if (token == sessionToken) {
+                                _state.value = _state.value.copy(isListening = true, isReadyForSpeech = true)
+                            }
+                        }
+                    },
+                    onLevel = { level ->
+                        mainHandler.post {
+                            if (token == sessionToken) _state.value = _state.value.copy(micLevel = level)
+                        }
+                    }
+                )
+                if (!wanted()) return@launch
+                var text = ""
+                if (audio != null) {
+                    if (token == sessionToken) {
+                        _state.value = _state.value.copy(isReadyForSpeech = false, micLevel = 0f, partialText = "…")
+                    }
+                    text = tinyAsr.transcribe(audio, language)
+                }
+                if (!wanted()) return@launch
+                consecutiveErrors = 0
+                if (token == sessionToken) {
+                    _state.value = _state.value.copy(
+                        isListening = false, isReadyForSpeech = false, partialText = "", micLevel = 0f
+                    )
+                }
+                if (text.isNotBlank()) {
+                    onFinalResult(text)
+                } else if (keepAlive && token == sessionToken) {
+                    _state.value = _state.value.copy(isListening = true)
+                    scheduleSessionStart(++sessionToken, 200L)
+                } else if (token == sessionToken) {
+                    _state.value = VoiceInputState(errorMessage = "Didn't catch that. Try speaking again.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "TinyASR failed", e)
+                if (token == sessionToken) {
+                    _state.value = VoiceInputState(errorMessage = e.localizedMessage ?: "Speech recognition failed.")
+                }
+            }
+        }
+    }
+
     private fun clearPendingRestart() {
         pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRestartRunnable = null
     }
 
     private fun destroyRecognizer() {
+        tinyJob?.cancel()
+        tinyJob = null
+        tinyFinish = null
         val current = recognizer
         recognizer = null
         if (current != null) {

@@ -494,6 +494,8 @@ private fun ScreenPilotApp(
                             onSelectVoice = viewModel::selectVoice,
                             onSelectTtsEngine = viewModel::selectTtsEngine,
                             onSelectKokoroVoice = viewModel::selectKokoroVoice,
+                            onSelectSpeechEngine = viewModel::selectSpeechEngine,
+                            onSelectSpeechLanguage = viewModel::selectSpeechLanguage,
                             onDownloadKokoro = viewModel::downloadKokoro,
                             onVoiceExpressionSelect = viewModel::setVoiceExpression,
                             onVoiceRateChange = viewModel::setVoiceRate,
